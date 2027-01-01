@@ -1,5 +1,6 @@
 // app.js — Schermate. Regole in model.js, archivio in store.js, condivisione in sync.js, fotocamera in scan.js.
 import { DEPTS, DEPT_NAME, norm, guessDept, newId, parseList, parseEntry, similar, search, forecast, addPurchase, cleanEan } from './model.js';
+import { art, LOOK, tint, garden } from './art.js';
 import { Store } from './store.js';
 import { Sync, makeInvite, readInvite } from './sync.js';
 import { Scanner, lookup } from './scan.js';
@@ -66,7 +67,7 @@ const abc = (a, b) => a.name.localeCompare(b.name, 'it');
 function groups(items, mode) {
   return order().map((d) => {
     const g = items.filter((i) => (DEPT_NAME[i.dept] ? i.dept : 'altro') === d).sort(abc);
-    return g.length ? `<h2 id="d-${d}">${DEPT_NAME[d]}</h2><ul>${g.map((i) => row(i, mode)).join('')}</ul>` : '';
+    return g.length ? `<div class="dept" style="${tint(d)}"><h2 id="d-${d}">${art(LOOK[d][0])}${DEPT_NAME[d]}</h2><ul>${g.map((i) => row(i, mode)).join('')}</ul></div>` : '';
   }).join('');
 }
 const views = {
@@ -74,18 +75,18 @@ const views = {
     const todo = items.filter((i) => i.state === 'need'), cart = items.filter((i) => i.state === 'cart').sort((a, b) => b.at - a.at);
     const soon = items.map((i) => ({ i, f: forecast(i) })).filter((x) => x.f && x.f.due).sort((a, b) => b.f.since / b.f.every - a.f.since / a.f.every).slice(0, 6);
     $('#title').textContent = todo.length ? plural(todo.length, 'cosa da prendere', 'cose da prendere') : cart.length ? 'Preso tutto' : 'La Spesa';
-    if (!items.length) return `<div class="empty"><h2>Parti dalla lista che hai già</h2><p>Incolla qui la tua lista di sempre: i prodotti con ✓ vanno in dispensa, gli altri tra le cose da prendere. I reparti li assegno io.</p>
+    if (!items.length) return `${garden}<div class="empty"><h2>Parti dalla lista che hai già</h2><p>Incolla qui la tua lista di sempre: i prodotti con ✓ vanno in dispensa, gli altri tra le cose da prendere. I reparti li assegno io.</p>
       <div class="acts"><button class="btn" data-do="import">Incolla la lista</button>${sync.active ? '' : '<button class="btn alt" data-do="invited">Ho un invito</button>'}</div></div>`;
-    return `${groups(todo, 'lista')}
+    return `${garden}${groups(todo, 'lista')}
       ${!todo.length && !cart.length ? '<div class="empty"><h2>Non manca niente</h2><p class="mute">Quando finisce qualcosa, scansiona la confezione prima di buttarla oppure scrivilo qui sopra.</p></div>' : ''}
-      ${cart.length ? `<h2>Nel carrello <small>${cart.length}</small></h2><ul>${cart.map((i) => row(i, 'lista')).join('')}</ul><div class="acts"><button class="btn wide" data-do="finish">Spesa finita</button></div>` : ''}
+      ${cart.length ? `<h2>${art('busta')}Nel carrello <small>${cart.length}</small></h2><ul>${cart.map((i) => row(i, 'lista')).join('')}</ul><div class="acts"><button class="btn wide" data-do="finish">Spesa finita</button></div>` : ''}
       ${soon.length ? `<h2>Forse sta per finire</h2><ul>${soon.map(({ i, f }) => `<li><button class="go" data-want="${esc(i.id)}" aria-label="${esc(i.name)}: metti in lista"><span class="box plus">${ic('plus')}</span><span><b>${esc(i.name)}</b><em>Di solito ogni ${f.every} giorni, ne sono passati ${f.since}</em></span></button></li>`).join('')}</ul>` : ''}`;
   },
   dispensa(items) {
     $('#title').textContent = 'Dispensa';
     if (!items.length) return views.lista(items);
     const used = order().filter((d) => items.some((i) => (DEPT_NAME[i.dept] ? i.dept : 'altro') === d));
-    return `<div class="jump" aria-label="Reparti">${used.map((d) => `<button data-jump="${d}">${DEPT_NAME[d]}</button>`).join('')}</div>${groups(items, 'dispensa')}`;
+    return `<div class="jump" aria-label="Reparti">${used.map((d) => `<button data-jump="${d}">${art(LOOK[d][0])}${DEPT_NAME[d]}</button>`).join('')}</div>${groups(items, 'dispensa')}`;
   },
 };
 function render() {
