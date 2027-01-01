@@ -172,6 +172,13 @@ export function addPurchase(hist, t) {
   return h.slice(-12);
 }
 
+// I più acquistati: quante volte il prodotto è finito in lista. Finché i conteggi sono pochi pesa anche il posto che aveva
+// nella lista di partenza (da 5 volte «in dote» per il primo a zero per l'ultimo).
+export const times = (i) => i.n ?? (i.hist || []).length;
+const startPos = (i) => { const m = /^lista-(\d+)$/.exec(i.id || ''); return m ? +m[1] : i.pos || 0; };
+const weight = (i) => { const p = startPos(i); return times(i) + (p ? Math.max(0, 5 * (1 - p / 240)) : 0); };
+export const byUse = (a, b) => weight(b) - weight(a) || a.name.localeCompare(b.name, 'it');
+
 // EAN-13, EAN-8, UPC-A: controlla la cifra finale e riporta tutto a una forma sola.
 export function cleanEan(raw) {
   let s = String(raw || '').replace(/\D/g, '');

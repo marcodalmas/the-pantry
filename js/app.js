@@ -1,11 +1,12 @@
 // app.js — Schermate. Regole in model.js, archivio in store.js, condivisione in sync.js, fotocamera in scan.js.
-import { DEPTS, DEPT_NAME, norm, guessDept, newId, parseList, parseEntry, similar, search, forecast, addPurchase, cleanEan, UNITS, readQty, cleanQty, showQty, stepQty, unitQty } from './model.js';
+import { DEPTS, DEPT_NAME, norm, guessDept, newId, parseList, parseEntry, similar, search, forecast, addPurchase, cleanEan, UNITS, readQty, cleanQty, showQty, stepQty, unitQty, times, byUse } from './model.js';
 import { tint } from './colors.js';
 import { Store } from './store.js';
 import { Sync, makeInvite, readInvite } from './sync.js';
 import { Scanner, lookup } from './scan.js';
+import { swipe } from './swipe.js';
 
-export const VERSION = '1.0.0';
+export const VERSION = '1.1.0';
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const I = {
@@ -32,7 +33,14 @@ const data = ({ id, ...d }) => d;
 const setItems = (list) => store.put(list.map((i) => ({ id: i.id, kind: 'item', data: data(i) })));
 const byName = (n) => { const k = norm(n); return store.items().find((i) => norm(i.name) === k); };
 const undoable = (msg, before) => toast(msg, 'Annulla', () => store.put(before));
-const withState = (i, state, extra) => ({ ...i, state, at: Date.now(), by: me(), ...extra });
+// Ogni ingresso in lista conta uno per «I più acquistati».
+const withState = (i, state, extra) => ({ ...i, state, at: Date.now(), by: me(), ...(state !== 'ok' && (i.state || 'ok') === 'ok' ? { n: times(i) + 1 } : {}), ...extra });
+// Tolto senza comprarlo: quell'ingresso non conta.
+const takeOff = (i) => undoable(`${i.name}: tolto dalla lista`, setItems([withState(i, 'ok', { ...CLEAR(i), n: Math.max(0, times(i) - 1) })]));
+function removeItem(id) {
+  const i = store.get(id); if (!i) return;
+  undoable(`${i.name}: eliminato`, store.put([{ id, kind: 'item', deleted: true }, ...store.all('code').filter((c) => c.data.item === id).map((c) => ({ id: c.id, kind: 'code', deleted: true }))]));
+}
 
 function need(item, qty) { return setItems([withState(item, 'need', { qty: qty || (item.state === 'ok' ? '' : item.qty) || '' })]); }
 function toggleCart(item) { setItems([withState(item, item.state === 'cart' ? 'need' : 'cart')]); }
@@ -42,7 +50,7 @@ const setQty = (id, qty) => setItems([{ ...store.get(id), qty }]);
 function finish(items) { const t = Date.now(); return setItems(items.map((i) => withState(i, 'ok', { ...CLEAR(i), hist: addPurchase(i.hist, i.at || t) }))); }
 function createItem(name, state = 'need', qty = '') {
   name = name[0].toUpperCase() + name.slice(1);
-  const it = { id: newId(), name: name.slice(0, 120), dept: guessDept(name), qty, note: '', state, at: Date.now(), by: me(), hist: [] };
+  const it = { id: newId(), name: name.slice(0, 120), dept: guessDept(name), qty, note: '', state, at: Date.now(), by: me(), hist: [], n: state === 'ok' ? 0 : 1 };
   return { it, before: setItems([it]) };
 }
 function addText(raw) {
@@ -56,15 +64,15 @@ function addText(raw) {
 
 // ---------------------------------------------------------------- Lista e dispensa
 const who = (i) => (shared() && i.by && i.by !== me() ? i.by : '');
-function row(i, mode) {
+function row(i, mode, flat) {
   const on = i.state !== 'ok', shop = mode === 'lista', id = esc(i.id), has = !!(i.note || i.once);
-  const sub = shop ? [i.once, who(i)] : [on ? (i.state === 'cart' ? 'Nel carrello' : 'In lista') : '', i.once];
+  const sub = shop ? [i.once, who(i)] : [on ? (i.state === 'cart' ? 'Nel carrello' : 'In lista') : '', flat && times(i) ? plural(times(i), 'volta', 'volte') : '', i.once];
   const label = shop ? (i.state === 'cart' ? 'Rimetti in lista' : 'Metti nel carrello') : on ? 'Togli dalla lista' : 'Metti in lista';
-  return `<li class="${i.state === 'cart' && shop ? 'cart' : ''} ${on ? 'on' : ''}">
+  return `<li class="${i.state === 'cart' && shop ? 'cart' : ''} ${on ? 'on' : ''} ${flat ? 'dept' : ''}" ${flat ? `style="${tint(i.dept)}"` : ''}><div class="front" data-row="${id}" data-mode="${mode}">
     <button class="go" data-${shop ? 'tick' : 'want'}="${id}" aria-label="${esc(i.name)}: ${label}">
       <span class="box ${shop ? '' : 'plus'}">${ic(shop || on ? 'check' : 'plus')}</span>
       <span><b>${esc(i.name)}</b>${sub.filter(Boolean).length ? `<em>${esc(sub.filter(Boolean).join(' · '))}</em>` : ''}</span>
-    </button>${on ? `<button class="qb" data-qty="${id}" aria-expanded="${qtyOpen === i.id}" aria-label="Quantità di ${esc(i.name)}: ${esc(i.qty || 'non indicata')}"><span class="${i.qty ? 'qty' : 'noq'}">${esc(showQty(i.qty) || 'Qtà')}</span></button>` : ''}<button class="ico info ${has ? 'has' : ''}" data-edit="${id}" aria-label="${has ? 'Leggi le note' : 'Informazioni'}: ${esc(i.name)}">${ic('info')}</button></li>${on && qtyOpen === i.id ? stepper(i) : ''}`;
+    </button>${on ? `<button class="qb" data-qty="${id}" aria-expanded="${qtyOpen === i.id}" aria-label="Quantità di ${esc(i.name)}: ${esc(i.qty || 'non indicata')}"><span class="${i.qty ? 'qty' : 'noq'}">${esc(showQty(i.qty) || 'Qtà')}</span></button>` : ''}<button class="ico info ${has ? 'has' : ''}" data-edit="${id}" aria-label="${has ? 'Leggi le note' : 'Informazioni'}: ${esc(i.name)}">${ic('info')}</button></div></li>${on && qtyOpen === i.id ? stepper(i) : ''}`;
 }
 function stepper(i) {
   const q = readQty(i.qty), id = esc(i.id);
@@ -78,6 +86,10 @@ function groups(items, mode) {
     return g.length ? `<div class="dept" style="${tint(d)}"><h2 id="d-${d}">${DEPT_NAME[d]}</h2><ul>${g.map((i) => row(i, mode)).join('')}</ul></div>` : '';
   }).join('');
 }
+// Scelta per schermata, ricordata su questo dispositivo.
+const sortOf = () => (localStorage.getItem('sp.sort.' + tab) === 'uso' ? 'uso' : 'reparti');
+const sorter = () => `<div class="seg" role="group" aria-label="Ordina per">${[['reparti', 'Per reparto'], ['uso', 'I più acquistati']].map(([k, n]) => `<button data-sort="${k}" aria-pressed="${sortOf() === k}">${n}</button>`).join('')}</div>`;
+const listing = (items, mode) => (sortOf() === 'uso' ? `<ul class="flat">${items.slice().sort(byUse).map((i) => row(i, mode, true)).join('')}</ul>` : groups(items, mode));
 const views = {
   lista(items) {
     const todo = items.filter((i) => i.state === 'need'), cart = items.filter((i) => i.state === 'cart').sort((a, b) => b.at - a.at);
@@ -85,7 +97,7 @@ const views = {
     $('#title').textContent = todo.length ? plural(todo.length, 'cosa da prendere', 'cose da prendere') : cart.length ? 'Preso tutto' : 'The Pantry';
     if (!items.length) return `<div class="empty"><h2>${sync.active ? 'La lista è vuota' : 'La tua lista ti aspetta'}</h2><p>${sync.active ? 'Scrivi qui sopra la prima cosa da comprare.' : 'Accedi e trovi i tuoi prodotti già divisi per reparto.'}</p>
       <div class="acts">${sync.active ? '' : '<button class="btn" data-do="share">Accedi</button><button class="btn alt" data-do="invited">Ho un invito</button>'}</div><button class="link" data-do="import" style="margin-top:14px">Parti da una lista incollata</button></div>`;
-    return `${groups(todo, 'lista')}
+    return `${todo.length > 1 ? sorter() : ''}${listing(todo, 'lista')}
       ${!todo.length && !cart.length ? '<div class="empty"><h2>Non manca niente</h2><p class="mute">Quando finisce qualcosa, scansiona la confezione prima di buttarla oppure scrivilo qui sopra.</p></div>' : ''}
       ${cart.length ? `<h2>Nel carrello <small>${cart.length}</small></h2><ul>${cart.map((i) => row(i, 'lista')).join('')}</ul><div class="acts"><button class="btn wide" data-do="finish">Spesa finita</button></div>` : ''}
       ${soon.length ? `<h2>Forse sta per finire</h2><ul>${soon.map(({ i, f }) => `<li><button class="go" data-want="${esc(i.id)}" aria-label="${esc(i.name)}: metti in lista"><span class="box plus">${ic('plus')}</span><span><b>${esc(i.name)}</b><em>Di solito ogni ${f.every} giorni, ne sono passati ${f.since}</em></span></button></li>`).join('')}</ul>` : ''}`;
@@ -94,10 +106,15 @@ const views = {
     $('#title').textContent = 'Dispensa';
     if (!items.length) return views.lista(items);
     const used = order().filter((d) => items.some((i) => (DEPT_NAME[i.dept] ? i.dept : 'altro') === d));
-    return `<div class="jump" aria-label="Reparti">${used.map((d) => `<button data-jump="${d}" style="${tint(d)}">${DEPT_NAME[d]}</button>`).join('')}</div>${groups(items, 'dispensa')}`;
+    if (sortOf() === 'uso') return sorter() + listing(items, 'dispensa');
+    return `${sorter()}<div class="jump" aria-label="Reparti">${used.map((d) => `<button data-jump="${d}" style="${tint(d)}">${DEPT_NAME[d]}</button>`).join('')}</div>${groups(items, 'dispensa')}`;
   },
 };
+let waiting = false, rows = null;
 function render() {
+  // Mentre una riga è trascinata o aperta le novità aspettano: ridisegnare la chiuderebbe sotto il dito.
+  if (rows && rows.busy()) { waiting = true; return renderStatus(); }
+  waiting = false;
   const items = store.items(), left = $('.jump') ? $('.jump').scrollLeft : 0;
   $('#view').innerHTML = views[tab](items);
   if ($('.jump')) $('.jump').scrollLeft = left;
@@ -171,7 +188,7 @@ function editSheet(id) {
       if (Object.keys(ch).length) setItems([{ ...cur, ...ch }]);
     };
     $('form', el).onsubmit = (e) => { e.preventDefault(); sheet.close(); };
-    $('#e-del').onclick = () => { gone = true; const before = store.put([{ id, kind: 'item', deleted: true }, ...codes.map((c) => ({ id: c.id, kind: 'code', deleted: true }))]); sheet.close(); undoable(`${i.name}: eliminato`, before); };
+    $('#e-del').onclick = () => { gone = true; sheet.close(); removeItem(id); };
     el.onclick = (e) => { const u = e.target.closest('[data-unlink]'); if (u) { store.put([{ id: u.dataset.unlink, kind: 'code', deleted: true }]); u.closest('li').remove(); } };
   });
 }
@@ -187,7 +204,7 @@ function importSheet() {
     };
     $('#i-go').onclick = () => {
       const l = calc();
-      const before = setItems(l.map((r) => ({ id: newId(), name: r.name, dept: guessDept(r.name), qty: '', note: r.note, state: r.state, at: Date.now(), by: me(), hist: [] })));
+      const before = setItems(l.map((r, n) => ({ id: newId(), pos: n + 1, name: r.name, dept: guessDept(r.name), qty: '', note: r.note, state: r.state, at: Date.now(), by: me(), hist: [] })));
       sheet.close(); undoable(`${plural(l.length, 'prodotto aggiunto', 'prodotti aggiunti')}`, before);
     };
   });
@@ -394,9 +411,10 @@ document.addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
   if (d.tab) { tab = d.tab; $('#q').value = ''; render(); scrollTo(0, 0); }
   if (d.tick) toggleCart(store.get(d.tick));
-  if (d.want) { const i = store.get(d.want); if (i.state === 'ok') { const { qty } = parseEntry($('#q').value, (n) => !!byName(n)); const before = need(i, qty); if ($('#q').value) { $('#q').value = ''; render(); } undoable(`${i.name}: in lista`, before); } else undoable(`${i.name}: tolto dalla lista`, setItems([withState(i, 'ok', CLEAR(i))])); }
+  if (d.want) { const i = store.get(d.want); if (i.state === 'ok') { const { qty } = parseEntry($('#q').value, (n) => !!byName(n)); const before = need(i, qty); if ($('#q').value) { $('#q').value = ''; render(); } undoable(`${i.name}: in lista`, before); } else takeOff(i); }
   if (d.qty) { qtyOpen = qtyOpen === d.qty ? '' : d.qty; render(); } else if (d.tick || d.tab || d.edit) { if (qtyOpen) { qtyOpen = ''; render(); } }
   if (d.id) { const q = store.get(d.id).qty; setQty(d.id, d.step ? stepQty(q, +d.step) : d.set ? d.set : unitQty(q, d.unit)); }
+  if (d.sort) { localStorage.setItem('sp.sort.' + tab, d.sort); render(); scrollTo(0, 0); }
   if (d.edit) editSheet(d.edit);
   if (d.jump) { const t = $('#d-' + d.jump); scrollTo({ top: t.getBoundingClientRect().top + scrollY - $('header').offsetHeight - 10, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }
   if (d.do) ({ import: importSheet, invited: invitedSheet, share: shareSheet, invite: inviteSheet, addnew: () => $('#add').requestSubmit(),
@@ -407,6 +425,13 @@ $('#q').oninput = renderSugg;
 $('#gear').onclick = () => { settings(); refreshList(); };
 $('#scan').onclick = openCam;
 $('#gear').innerHTML = ic('gear'); $('#addb').innerHTML = ic('plus'); $('#scan i').innerHTML = ic('code');
+
+// In lista: «Togli» (anche col gesto lungo) rimanda in dispensa, «Elimina» cancella il prodotto. In dispensa solo «Elimina».
+rows = swipe({
+  actions: (id, mode) => { const del = { act: 'del', label: 'Elimina', cls: 'del' }; return mode === 'lista' ? [del, { act: 'off', label: 'Togli', cls: 'off' }] : [del]; },
+  run: (act, id) => { const i = store.get(id); if (i) act === 'del' ? removeItem(id) : takeOff(i); },
+  settled: () => { if (waiting) setTimeout(() => { if (!rows.busy()) render(); }, 220); },
+});
 
 // Chi dimentica «Spesa finita»: dopo 12 ore il carrello si chiude da solo.
 function autoFinish() { const old = store.items().filter((i) => i.state === 'cart' && Date.now() - i.at > 432e5); if (old.length) finish(old); }

@@ -10,7 +10,7 @@ Lista della spesa di casa, condivisa in famiglia, con lettura dei codici a barre
 Facoltativo: in Supabase, Authentication, URL Configuration, aggiungi l'indirizzo dell'app ai Redirect URLs. Altrimenti il link di conferma dell'email apre il sito principale del progetto: l'account viene confermato lo stesso.
 
 ## Com'è fatta
-- `js/model.js` reparti, lettura delle liste, previsioni; `js/store.js` archivio sul telefono; `js/sync.js` condivisione; `js/scan.js` fotocamera; `js/app.js` schermate.
+- `js/model.js` reparti, lettura delle liste, previsioni; `js/store.js` archivio sul telefono; `js/sync.js` condivisione; `js/scan.js` fotocamera; `js/swipe.js` trascinamento delle righe; `js/app.js` schermate.
 - Indirizzo e chiave del progetto non sono nel repository: si inseriscono nell'app o arrivano con l'invito.
 - I nomi dei prodotti si leggono da Open Food Facts (licenza ODbL). Lettore di codici: zxing-wasm (MIT). Carattere: Archivo (OFL).
 - Nuova versione: cambia il numero in `version.json`, `js/app.js` e `sw.js`.

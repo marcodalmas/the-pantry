@@ -1,6 +1,6 @@
 // Rete prima (gli aggiornamenti arrivano subito), copia sul telefono se offline. Per aggiornare cambia VERSION.
-const VERSION = 'spesa-1.0.0';
-const FILES = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'js/app.js', 'js/model.js', 'js/colors.js', 'js/store.js', 'js/sync.js', 'js/scan.js', 'js/vendor/zxing-reader.js', 'js/vendor/zxing_reader.wasm', 'fonts/archivo.woff2', 'icons/icon.svg', 'icons/apple-touch-icon.png'];
+const VERSION = 'spesa-1.1.0';
+const FILES = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'js/app.js', 'js/model.js', 'js/colors.js', 'js/store.js', 'js/sync.js', 'js/scan.js', 'js/swipe.js', 'js/vendor/zxing-reader.js', 'js/vendor/zxing_reader.wasm', 'fonts/archivo.woff2', 'icons/icon.svg', 'icons/apple-touch-icon.png'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((x) => x.startsWith('spesa-') && x !== VERSION).map((x) => caches.delete(x)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', (e) => {
