@@ -7,7 +7,9 @@ export const DEPTS = [
   ['banco', 'Salumi e formaggi'],
   ['carne', 'Carne e pesce'],
   ['frigo', 'Latte, uova e freschi'],
-  ['pasta', 'Pasta, riso e legumi'],
+  ['pasta', 'Pasta'],
+  ['cereali', 'Riso e cereali'],
+  ['legumi', 'Legumi'],
   ['conserve', 'Scatolame e sughi'],
   ['condimenti', 'Olio, aceto e spezie'],
   ['dolci', 'Farine, semi e dolci'],
@@ -35,7 +37,9 @@ const RULES = [
   ['frigo', /hot dog veg|hamburger veg|nuggets|tofu|tempeh|seitan|yogurt|\blatte\b|\buova\b|burro$|panna|pasta ?a? sfoglia|gnocchi|fruttolo|cordon bleu/],
   ['colazione', /caffe|camomilla|\bte\b|tisana|muesli|fiocchi|cereali|avena|marmellata|miele|nutella|crema di|burro di|fette biscottate|biscott|cioccolato\b(?!.*gocce)|caramell|liquirizia|popcorn|bagigi|anacardi|mandorle|noci\b|datteri|uva sultanina|sciroppo d acero|patatine/],
   ['dolci', /farina|lievito|zucchero|vaniglia|gocce di|semi d|tapioca|amido|bicarbonato|starter|germe di|pangrattato/],
-  ['pasta', /\bpasta\b|\briso\b|lenticchi|legumi|cous ?cous|farro|orzo|grano saraceno|ceci|fagioli|bocconcini di soia|quinoa|polenta/],
+  ['pasta', /\bpasta\b|spaghett|penne\b|fusilli|lasagn/],
+  ['legumi', /lenticchi|legumi|\bceci\b|fagioli|\bfave\b|bocconcini di soia/],
+  ['cereali', /\briso\b|cous ?cous|farro|orzo|grano saraceno|quinoa|polenta|bulgur|miglio/],
   ['pane', /\bpane\b|grissini|piadin|focacci|crackers?|pizz/],
   ['banco', /prosciutto|affettato|salame|mortadella|speck|bresaola|mozzarella|gorgonzola|grana|parmigiano|feta|provolone|formaggio|ricotta|stracchino|pecorino/],
   ['carne', /pollo|tacchino|gallina|manzo|maiale|macinato|salsicci|hamburger|polpo|pesce|salmone|sgombro|tonno|frutti di mare|orata|branzino|gamber/],
@@ -47,6 +51,8 @@ export function guessDept(name) {
   if (/gocce di cioccolat/.test(n)) return 'dolci';
   if (/sale .*lavastovigl|aceto .*low cost/.test(n)) return 'casa';
   if (/^pomodorini/.test(n)) return 'ortofrutta';
+  if (/zuppa di legumi/.test(n)) return 'legumi';
+  if (/^avena/.test(n)) return 'cereali';
   if (/^starter/.test(n)) return 'dolci';
   if (/semi di (girasole|mais)/.test(n) && /olio/.test(n)) return 'condimenti';
   for (const [d, re] of RULES) if (re.test(n)) return d;
@@ -72,19 +78,52 @@ export function parseList(text) {
     const k = norm(r.name);
     if (!k || seen.has(k)) continue;
     seen.add(k);
-    out.push({ name: r.name.slice(0, 120), state: r.mark === 'ok' ? 'ok' : 'need' });
+    // «Cibo per cani (scatola arancione)»: quello tra parentesi in fondo è una nota.
+    const m = r.name.match(/^(.+?)\s*\(([^()]+)\)$/);
+    out.push({ name: (m ? m[1] : r.name).slice(0, 120), note: m ? m[2][0].toUpperCase() + m[2].slice(1) : '', state: r.mark === 'ok' ? 'ok' : 'need' });
   }
   return out;
 }
 
-// «latte x2», «latte ×2» oppure «2 latte»: la quantità davanti vale solo se il resto è un prodotto già noto
-// (così «12 Batterie AA» resta un nome).
+// ---- Quantità: facoltativa. «2» = due pezzi, oppure «500 g», «1,5 l», «2 conf.»; un testo libero resta com'è.
+const UNIT = { g: 'g', gr: 'g', grammi: 'g', kg: 'kg', chili: 'kg', chilo: 'kg', l: 'l', lt: 'l', litri: 'l', litro: 'l', ml: 'ml', conf: 'conf.', confezioni: 'conf.', confezione: 'conf.', pz: '', pezzi: '', pezzo: '' };
+const U = Object.keys(UNIT).sort((a, b) => b.length - a.length).join('|');
+export const UNITS = [['', 'pezzi'], ['conf.', 'conf.'], ['g', 'g'], ['kg', 'kg'], ['l', 'litri']];
+const START = { '': 2, 'conf.': 2, g: 500, kg: 1, l: 1, ml: 500 }, STEP = { '': 1, 'conf.': 1, g: 100, kg: .5, l: .5, ml: 100 };
+export function readQty(s) {
+  const m = String(s || '').trim().toLowerCase().match(new RegExp(`^[x×]?\\s*(\\d{1,5}(?:[.,]\\d{1,2})?)\\s*(?:(${U})\\.?)?$`));
+  return m ? { n: parseFloat(m[1].replace(',', '.')), u: UNIT[m[2]] || '' } : null;
+}
+const num = (n) => String(Math.round(n * 100) / 100).replace('.', ',');
+const join = (n, u) => num(n) + (u ? ' ' + u : '');
+export const cleanQty = (s) => { const q = readQty(s); return q ? (q.n > 0 ? join(q.n, q.u) : '') : String(s || '').trim().slice(0, 20); };
+export const showQty = (s) => { const q = readQty(s); return q && !q.u ? '×' + num(q.n) : String(s || ''); };
+// Il + da vuoto parte da due (uno è sottinteso); il − sotto il minimo la toglie.
+export function stepQty(s, dir) {
+  const q = readQty(s);
+  if (!q) return dir > 0 ? '2' : '';
+  const n = q.n + dir * STEP[q.u];
+  return n > 0 ? join(n, q.u) : '';
+}
+export function unitQty(s, u) {
+  const q = readQty(s), count = (x) => x === '' || x === 'conf.';
+  return join(q && (q.u === u || (count(q.u) && count(u))) ? q.n : START[u], u);
+}
+
+// Quantità scritta insieme al nome: «latte x2», «farina 500 g», «500 g di farina», «2 latte».
+// Un numero senza unità vale solo se il resto è un prodotto già noto (così «12 Batterie AA» resta un nome).
 export function parseEntry(raw, known) {
   const s = String(raw).trim().replace(/\s+/g, ' ');
-  let m = s.match(/^(.+?)\s*[x×]\s*(\d{1,3})$/i);
-  if (m && /\s/.test(s)) return { name: m[1].trim(), qty: m[2] };
+  if (known(s)) return { name: s, qty: '' };
+  const num = '\\d{1,5}(?:[.,]\\d{1,2})?';
+  let m = s.match(/^(.+?)\s+[x×]\s*(\d{1,3})$/i) || s.match(new RegExp(`^(.+?)\\s+(${num}\\s*(?:${U})\\.?)$`, 'i'));
+  if (m) return { name: m[1].trim(), qty: cleanQty(m[2]) };
+  m = s.match(new RegExp(`^(${num}\\s*(?:${U})\\.?)\\s+(?:di\\s+|d['’])?(.+)$`, 'i'));
+  if (m) return { name: m[2].trim(), qty: cleanQty(m[1]) };
   m = s.match(/^(\d{1,3})\s*[x×]?\s+(.+)$/i);
   if (m && known(m[2])) return { name: m[2], qty: m[1] };
+  m = s.match(/^(.+?)\s+(\d{1,3})$/);
+  if (m && known(m[1])) return { name: m[1], qty: m[2] };
   return { name: s, qty: '' };
 }
 

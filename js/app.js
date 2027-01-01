@@ -1,6 +1,6 @@
 // app.js — Schermate. Regole in model.js, archivio in store.js, condivisione in sync.js, fotocamera in scan.js.
-import { DEPTS, DEPT_NAME, norm, guessDept, newId, parseList, parseEntry, similar, search, forecast, addPurchase, cleanEan } from './model.js';
-import { art, LOOK, tint, garden } from './art.js';
+import { DEPTS, DEPT_NAME, norm, guessDept, newId, parseList, parseEntry, similar, search, forecast, addPurchase, cleanEan, UNITS, readQty, cleanQty, showQty, stepQty, unitQty } from './model.js';
+import { tint } from './colors.js';
 import { Store } from './store.js';
 import { Sync, makeInvite, readInvite } from './sync.js';
 import { Scanner, lookup } from './scan.js';
@@ -10,7 +10,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const I = {
   plus: '<path d="M12 5v14M5 12h14"/>', check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
-  more: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.4"/>', up: '<path d="m6 15 6-6 6 6"/>', down: '<path d="m6 9 6 6 6-6"/>',
+  info: '<circle cx="12" cy="12" r="9.500"/><path d="M12 11v5.500"/><path d="M12 7.400h.01" stroke-width="2.800"/>', minus: '<path d="M5 12h14"/>', up: '<path d="m6 15 6-6 6 6"/>', down: '<path d="m6 9 6 6 6-6"/>',
   code: '<path d="M4 6v12M8 6v12M11 6v12M15 6v12M17.5 6v12M21 6v12"/>', light: '<path d="M13 3 6 13h5l-1 8 8-11h-6z"/>',
   gear: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/>',
 };
@@ -18,7 +18,7 @@ const ic = (n) => `<svg viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;
 const plural = (n, a, b) => `${n} ${n === 1 ? a : b}`;
 
 const store = new Store(), sync = new Sync();
-let tab = 'lista', invite = null, syncErr = '', busy = false;
+let tab = 'lista', qtyOpen = '', invite = null, syncErr = '', busy = false;
 const me = () => (localStorage.getItem('sp.me') || '').trim();
 const shared = () => sync.active && sync.cfg.list.members.length > 1;
 
@@ -34,9 +34,12 @@ const byName = (n) => { const k = norm(n); return store.items().find((i) => norm
 const undoable = (msg, before) => toast(msg, 'Annulla', () => store.put(before));
 const withState = (i, state, extra) => ({ ...i, state, at: Date.now(), by: me(), ...extra });
 
-function need(item, qty) { return setItems([withState(item, 'need', { qty: qty ?? '' })]); }
+function need(item, qty) { return setItems([withState(item, 'need', { qty: qty || (item.state === 'ok' ? '' : item.qty) || '' })]); }
 function toggleCart(item) { setItems([withState(item, item.state === 'cart' ? 'need' : 'cart')]); }
-function finish(items) { const t = Date.now(); return setItems(items.map((i) => withState(i, 'ok', { qty: '', hist: addPurchase(i.hist, i.at || t) }))); }
+// A fine spesa quantità e nota «di questa volta» si azzerano; l'ultima quantità resta come suggerimento.
+const CLEAR = (i) => ({ qty: '', once: '', last: i.qty || i.last || '' });
+const setQty = (id, qty) => setItems([{ ...store.get(id), qty }]);
+function finish(items) { const t = Date.now(); return setItems(items.map((i) => withState(i, 'ok', { ...CLEAR(i), hist: addPurchase(i.hist, i.at || t) }))); }
 function createItem(name, state = 'need', qty = '') {
   name = name[0].toUpperCase() + name.slice(1);
   const it = { id: newId(), name: name.slice(0, 120), dept: guessDept(name), qty, note: '', state, at: Date.now(), by: me(), hist: [] };
@@ -46,28 +49,33 @@ function addText(raw) {
   const { name, qty } = parseEntry(raw, (n) => !!byName(n));
   if (!name) return;
   const ex = byName(name);
-  if (ex && ex.state === 'need' && (qty || '') === (ex.qty || '')) return toast(`«${ex.name}» è già in lista`);
+  if (ex && ex.state === 'need' && (!qty || qty === ex.qty)) return toast(`«${ex.name}» è già in lista`);
   const before = ex ? need(ex, qty) : createItem(name, 'need', qty).before;
-  undoable(`${ex ? ex.name : name}: in lista`, before);
+  undoable(`${ex ? ex.name : name}${qty ? ` ${showQty(qty)}` : ''}: in lista`, before);
 }
 
 // ---------------------------------------------------------------- Lista e dispensa
 const who = (i) => (shared() && i.by && i.by !== me() ? i.by : '');
 function row(i, mode) {
-  const on = i.state !== 'ok';
-  const sub = mode === 'lista' ? [i.note, who(i)] : [on ? (i.state === 'cart' ? 'Nel carrello' : 'In lista') : '', i.note];
-  const label = mode === 'lista' ? (i.state === 'cart' ? 'Rimetti in lista' : 'Metti nel carrello') : on ? 'Togli dalla lista' : 'Metti in lista';
-  return `<li class="${i.state === 'cart' && mode === 'lista' ? 'cart' : ''} ${on ? 'on' : ''}">
-    <button class="go" data-${mode === 'lista' ? 'tick' : 'want'}="${esc(i.id)}" aria-label="${esc(i.name)}: ${label}">
-      <span class="box ${mode === 'lista' ? '' : 'plus'}">${ic(mode === 'lista' || on ? 'check' : 'plus')}</span>
-      <span><b>${esc(i.name)}</b>${i.qty && on ? `<span class="qty">${esc(i.qty)}</span>` : ''}${sub.filter(Boolean).length ? `<em>${esc(sub.filter(Boolean).join(' · '))}</em>` : ''}</span>
-    </button><button class="ico more" data-edit="${esc(i.id)}" aria-label="Modifica ${esc(i.name)}">${ic('more')}</button></li>`;
+  const on = i.state !== 'ok', shop = mode === 'lista', id = esc(i.id), has = !!(i.note || i.once);
+  const sub = shop ? [i.once, who(i)] : [on ? (i.state === 'cart' ? 'Nel carrello' : 'In lista') : '', i.once];
+  const label = shop ? (i.state === 'cart' ? 'Rimetti in lista' : 'Metti nel carrello') : on ? 'Togli dalla lista' : 'Metti in lista';
+  return `<li class="${i.state === 'cart' && shop ? 'cart' : ''} ${on ? 'on' : ''}">
+    <button class="go" data-${shop ? 'tick' : 'want'}="${id}" aria-label="${esc(i.name)}: ${label}">
+      <span class="box ${shop ? '' : 'plus'}">${ic(shop || on ? 'check' : 'plus')}</span>
+      <span><b>${esc(i.name)}</b>${sub.filter(Boolean).length ? `<em>${esc(sub.filter(Boolean).join(' · '))}</em>` : ''}</span>
+    </button>${on ? `<button class="qb" data-qty="${id}" aria-expanded="${qtyOpen === i.id}" aria-label="Quantità di ${esc(i.name)}: ${esc(i.qty || 'non indicata')}"><span class="${i.qty ? 'qty' : 'noq'}">${esc(showQty(i.qty) || 'Qtà')}</span></button>` : ''}<button class="ico info ${has ? 'has' : ''}" data-edit="${id}" aria-label="${has ? 'Leggi le note' : 'Informazioni'}: ${esc(i.name)}">${ic('info')}</button></li>${on && qtyOpen === i.id ? stepper(i) : ''}`;
+}
+function stepper(i) {
+  const q = readQty(i.qty), id = esc(i.id);
+  return `<li class="step"><div class="count"><button data-step="-1" data-id="${id}" aria-label="Meno" ${i.qty ? '' : 'disabled'}>${ic('minus')}</button><output>${esc(showQty(i.qty) || '–')}</output><button data-step="1" data-id="${id}" aria-label="Più">${ic('plus')}</button></div>
+    <div class="units">${!i.qty && i.last ? `<button data-set="${esc(i.last)}" data-id="${id}">Ultima volta ${esc(showQty(i.last))}</button>` : ''}${UNITS.map(([u, n]) => `<button data-unit="${u}" data-id="${id}" aria-pressed="${!!q && q.u === u}">${n}</button>`).join('')}</div></li>`;
 }
 const abc = (a, b) => a.name.localeCompare(b.name, 'it');
 function groups(items, mode) {
   return order().map((d) => {
     const g = items.filter((i) => (DEPT_NAME[i.dept] ? i.dept : 'altro') === d).sort(abc);
-    return g.length ? `<div class="dept" style="${tint(d)}"><h2 id="d-${d}">${art(LOOK[d][0])}${DEPT_NAME[d]}</h2><ul>${g.map((i) => row(i, mode)).join('')}</ul></div>` : '';
+    return g.length ? `<div class="dept" style="${tint(d)}"><h2 id="d-${d}">${DEPT_NAME[d]}</h2><ul>${g.map((i) => row(i, mode)).join('')}</ul></div>` : '';
   }).join('');
 }
 const views = {
@@ -75,18 +83,18 @@ const views = {
     const todo = items.filter((i) => i.state === 'need'), cart = items.filter((i) => i.state === 'cart').sort((a, b) => b.at - a.at);
     const soon = items.map((i) => ({ i, f: forecast(i) })).filter((x) => x.f && x.f.due).sort((a, b) => b.f.since / b.f.every - a.f.since / a.f.every).slice(0, 6);
     $('#title').textContent = todo.length ? plural(todo.length, 'cosa da prendere', 'cose da prendere') : cart.length ? 'Preso tutto' : 'La Spesa';
-    if (!items.length) return `${garden}<div class="empty"><h2>Parti dalla lista che hai già</h2><p>Incolla qui la tua lista di sempre: i prodotti con ✓ vanno in dispensa, gli altri tra le cose da prendere. I reparti li assegno io.</p>
-      <div class="acts"><button class="btn" data-do="import">Incolla la lista</button>${sync.active ? '' : '<button class="btn alt" data-do="invited">Ho un invito</button>'}</div></div>`;
-    return `${garden}${groups(todo, 'lista')}
+    if (!items.length) return `<div class="empty"><h2>${sync.active ? 'La lista è vuota' : 'La tua lista ti aspetta'}</h2><p>${sync.active ? 'Scrivi qui sopra la prima cosa da comprare.' : 'Accedi e trovi i tuoi prodotti già divisi per reparto.'}</p>
+      <div class="acts">${sync.active ? '' : '<button class="btn" data-do="share">Accedi</button><button class="btn alt" data-do="invited">Ho un invito</button>'}</div><button class="link" data-do="import" style="margin-top:14px">Parti da una lista incollata</button></div>`;
+    return `${groups(todo, 'lista')}
       ${!todo.length && !cart.length ? '<div class="empty"><h2>Non manca niente</h2><p class="mute">Quando finisce qualcosa, scansiona la confezione prima di buttarla oppure scrivilo qui sopra.</p></div>' : ''}
-      ${cart.length ? `<h2>${art('busta')}Nel carrello <small>${cart.length}</small></h2><ul>${cart.map((i) => row(i, 'lista')).join('')}</ul><div class="acts"><button class="btn wide" data-do="finish">Spesa finita</button></div>` : ''}
+      ${cart.length ? `<h2>Nel carrello <small>${cart.length}</small></h2><ul>${cart.map((i) => row(i, 'lista')).join('')}</ul><div class="acts"><button class="btn wide" data-do="finish">Spesa finita</button></div>` : ''}
       ${soon.length ? `<h2>Forse sta per finire</h2><ul>${soon.map(({ i, f }) => `<li><button class="go" data-want="${esc(i.id)}" aria-label="${esc(i.name)}: metti in lista"><span class="box plus">${ic('plus')}</span><span><b>${esc(i.name)}</b><em>Di solito ogni ${f.every} giorni, ne sono passati ${f.since}</em></span></button></li>`).join('')}</ul>` : ''}`;
   },
   dispensa(items) {
     $('#title').textContent = 'Dispensa';
     if (!items.length) return views.lista(items);
     const used = order().filter((d) => items.some((i) => (DEPT_NAME[i.dept] ? i.dept : 'altro') === d));
-    return `<div class="jump" aria-label="Reparti">${used.map((d) => `<button data-jump="${d}">${art(LOOK[d][0])}${DEPT_NAME[d]}</button>`).join('')}</div>${groups(items, 'dispensa')}`;
+    return `<div class="jump" aria-label="Reparti">${used.map((d) => `<button data-jump="${d}" style="${tint(d)}">${DEPT_NAME[d]}</button>`).join('')}</div>${groups(items, 'dispensa')}`;
   },
 };
 function render() {
@@ -139,22 +147,31 @@ async function run(btn, fn) {
   try { await fn(); } catch (x) { if (e) e.textContent = x.message; else toast(x.message); } finally { if (btn) btn.disabled = false; }
 }
 
+const ago = (t) => { const d = Math.floor((new Date().setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / 864e5 + .5); return d < 1 ? 'oggi' : d === 1 ? 'ieri' : `${d} giorni fa`; };
 function editSheet(id) {
   const i = store.get(id); if (!i) return;
-  const codes = store.all('code').filter((c) => c.data.item === id), f = (i.hist || []).length, fc = forecast({ ...i, state: 'ok' });
-  open('Prodotto', `<form>
-    <label>Nome<input class="in" id="e-name" value="${esc(i.name)}" required maxlength="120"></label>
-    <div class="two"><label>Quantità<input class="in" id="e-qty" value="${esc(i.qty)}" maxlength="12"></label>
-    <label>Reparto<select class="in" id="e-dept">${order().map((d) => `<option value="${d}"${d === i.dept ? ' selected' : ''}>${DEPT_NAME[d]}</option>`).join('')}</select></label></div>
-    <label>Nota<input class="in" id="e-note" value="${esc(i.note)}" maxlength="140" placeholder="Marca, formato, dove si trova"></label>
-    <p class="small mute" style="margin-top:14px">${fc ? `Lo compri circa ogni ${fc.every} giorni.` : f ? `${plural(f, 'acquisto registrato', 'acquisti registrati')}: con tre inizio a prevedere quando finisce.` : 'Nessun acquisto registrato finora.'} ${codes.length ? '' : 'Nessun codice a barre collegato: lo farai alla prima scansione.'}</p>
-    ${codes.length ? `<ul>${codes.map((c) => `<li style="align-items:center"><span style="flex:1" class="small"><b>${esc(c.id.slice(2))}</b><br>${esc(c.data.label || 'Codice a barre')}</span><button type="button" class="link" data-unlink="${esc(c.id)}">Scollega</button></li>`).join('')}</ul>` : ''}
-    <div class="acts"><button class="btn">Salva</button><span class="grow"></span><button type="button" class="btn danger" id="e-del">Elimina</button></div></form>`, (el) => {
-    $('form', el).onsubmit = (e) => {
-      e.preventDefault(); const name = $('#e-name').value.trim(); if (!name) return;
-      setItems([{ ...store.get(id), name, qty: $('#e-qty').value.trim(), dept: $('#e-dept').value, note: $('#e-note').value.trim() }]); sheet.close();
+  const codes = store.all('code').filter((c) => c.data.item === id), h = i.hist || [], fc = forecast({ ...i, state: 'ok' });
+  const facts = [h.length ? `Comprato ${ago(h[h.length - 1])}` : '', fc ? `di solito ogni ${fc.every} giorni` : '', i.last ? `l'ultima volta ${showQty(i.last)}` : ''].filter(Boolean).join(', ');
+  open(i.name, `<form>${facts ? `<p class="mute">${esc(facts)}.</p>` : ''}
+    <label>Nota sul prodotto<textarea class="in note" id="e-note" maxlength="300" placeholder="Marca, formato, dove si trova">${esc(i.note)}</textarea></label>
+    ${i.state === 'ok' ? '' : `<label>Solo per questa volta<input class="in" id="e-once" value="${esc(i.once)}" maxlength="120" placeholder="Per esempio: solo se in offerta"></label><p class="small mute" style="margin-top:6px">Si legge subito sotto il nome e sparisce a spesa finita.</p>
+    <label>Quantità<input class="in" id="e-qty" value="${esc(i.qty)}" maxlength="20" placeholder="Facoltativa: 2, 500 g, 1,5 l"></label>`}
+    <details><summary>Nome, reparto e codici a barre</summary>
+      <label>Nome<input class="in" id="e-name" value="${esc(i.name)}" maxlength="120"></label>
+      <label>Reparto<select class="in" id="e-dept">${order().map((d) => `<option value="${d}"${d === i.dept ? ' selected' : ''}>${DEPT_NAME[d]}</option>`).join('')}</select></label>
+      ${codes.length ? `<ul style="margin-top:10px">${codes.map((c) => `<li style="align-items:center"><span style="flex:1" class="small"><b>${esc(c.id.slice(2))}</b><br>${esc(c.data.label || 'Codice a barre')}</span><button type="button" class="link" data-unlink="${esc(c.id)}">Scollega</button></li>`).join('')}</ul>` : '<p class="small mute" style="margin-top:12px">Nessun codice a barre: si collega da solo alla prima scansione.</p>'}
+      <button type="button" class="btn danger" id="e-del">Elimina prodotto</button></details>
+    <button class="btn wide" style="margin-top:18px">Fatto</button></form>`, (el) => {
+    const F = { note: '#e-note', once: '#e-once', qty: '#e-qty', name: '#e-name', dept: '#e-dept' }, val = (k) => { const x = $(F[k], el); if (!x) return i[k]; const v = x.value.trim(); return k === 'qty' ? cleanQty(v) : v; };
+    let gone = false;
+    // Si salva chiudendo, comunque si chiuda, e solo i campi cambiati: quelli che nel frattempo ha cambiato l'altro restano.
+    sheet.onclose = () => {
+      const cur = store.get(id); if (gone || !cur) return;
+      const ch = {}; for (const k in F) { const v = val(k); if ((v || '') !== (i[k] || '') && (k !== 'name' || v)) ch[k] = v; }
+      if (Object.keys(ch).length) setItems([{ ...cur, ...ch }]);
     };
-    $('#e-del').onclick = () => { const before = store.put([{ id, kind: 'item', deleted: true }, ...codes.map((c) => ({ id: c.id, kind: 'code', deleted: true }))]); sheet.close(); undoable(`${i.name}: eliminato`, before); };
+    $('form', el).onsubmit = (e) => { e.preventDefault(); sheet.close(); };
+    $('#e-del').onclick = () => { gone = true; const before = store.put([{ id, kind: 'item', deleted: true }, ...codes.map((c) => ({ id: c.id, kind: 'code', deleted: true }))]); sheet.close(); undoable(`${i.name}: eliminato`, before); };
     el.onclick = (e) => { const u = e.target.closest('[data-unlink]'); if (u) { store.put([{ id: u.dataset.unlink, kind: 'code', deleted: true }]); u.closest('li').remove(); } };
   });
 }
@@ -170,7 +187,7 @@ function importSheet() {
     };
     $('#i-go').onclick = () => {
       const l = calc();
-      const before = setItems(l.map((r) => ({ id: newId(), name: r.name, dept: guessDept(r.name), qty: '', note: '', state: r.state, at: Date.now(), by: me(), hist: [] })));
+      const before = setItems(l.map((r) => ({ id: newId(), name: r.name, dept: guessDept(r.name), qty: '', note: r.note, state: r.state, at: Date.now(), by: me(), hist: [] })));
       sheet.close(); undoable(`${plural(l.length, 'prodotto aggiunto', 'prodotti aggiunti')}`, before);
     };
   });
@@ -293,7 +310,7 @@ function settings() {
       ({ invite: inviteSheet, share: shareSheet, invited: invitedSheet, import: importSheet,
         code: () => run(a, async () => { await sync.newCode(); toast('Fatto: gli inviti già mandati non valgono più'); }),
         out: () => { if (!a.dataset.ok) { a.dataset.ok = 1; a.textContent = store.dirty().length ? 'Ci sono modifiche non ancora inviate. Esci lo stesso' : 'Conferma uscita'; return; } sync.signOut(); render(); settings(); },
-        export: () => { const s = store.items().sort(abc); fillText([...s.filter((i) => i.state !== 'ok').map((i) => '◦ ' + i.name + (i.qty ? ` x${i.qty}` : '')), ...s.filter((i) => i.state === 'ok').map((i) => '✓ ' + i.name)].join('\n')); },
+        export: () => { const s = store.items().sort(abc); fillText([...s.filter((i) => i.state !== 'ok').map((i) => '◦ ' + i.name + (i.qty ? ` ${showQty(i.qty)}` : '')), ...s.filter((i) => i.state === 'ok').map((i) => '✓ ' + i.name)].join('\n')); },
         update: () => checkUpdate(a) })[a.dataset.a]();
     };
   });
@@ -377,7 +394,9 @@ document.addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
   if (d.tab) { tab = d.tab; $('#q').value = ''; render(); scrollTo(0, 0); }
   if (d.tick) toggleCart(store.get(d.tick));
-  if (d.want) { const i = store.get(d.want); if (i.state === 'ok') { const { qty } = parseEntry($('#q').value, (n) => !!byName(n)); const before = need(i, qty); if ($('#q').value) { $('#q').value = ''; render(); } undoable(`${i.name}: in lista`, before); } else undoable(`${i.name}: tolto dalla lista`, setItems([withState(i, 'ok', { qty: '' })])); }
+  if (d.want) { const i = store.get(d.want); if (i.state === 'ok') { const { qty } = parseEntry($('#q').value, (n) => !!byName(n)); const before = need(i, qty); if ($('#q').value) { $('#q').value = ''; render(); } undoable(`${i.name}: in lista`, before); } else undoable(`${i.name}: tolto dalla lista`, setItems([withState(i, 'ok', CLEAR(i))])); }
+  if (d.qty) { qtyOpen = qtyOpen === d.qty ? '' : d.qty; render(); } else if (d.tick || d.tab || d.edit) { if (qtyOpen) { qtyOpen = ''; render(); } }
+  if (d.id) { const q = store.get(d.id).qty; setQty(d.id, d.step ? stepQty(q, +d.step) : d.set ? d.set : unitQty(q, d.unit)); }
   if (d.edit) editSheet(d.edit);
   if (d.jump) { const t = $('#d-' + d.jump); scrollTo({ top: t.getBoundingClientRect().top + scrollY - $('header').offsetHeight - 10, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }
   if (d.do) ({ import: importSheet, invited: invitedSheet, share: shareSheet, invite: inviteSheet, addnew: () => $('#add').requestSubmit(),

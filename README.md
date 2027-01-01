@@ -5,7 +5,7 @@ Lista della spesa di casa, condivisa in famiglia, con lettura dei codici a barre
 ## Messa in funzione
 1. Supabase, progetto The Ledger: SQL Editor, New query, incolla `supabase.sql`, Run. In fondo ogni tabella deve risultare «protetta».
 2. GitHub, Settings, Pages: Deploy from a branch, `main`, `/ (root)`.
-3. Apri l'app in Safari, aggiungila alla schermata Home, aprila da lì: «Incolla la lista», poi «Condividi».
+3. Apri l'app in Safari, aggiungila alla schermata Home, aprila da lì e premi «Accedi». Per partire da una lista esistente: «Parti da una lista incollata».
 
 Facoltativo: in Supabase, Authentication, URL Configuration, aggiungi l'indirizzo dell'app ai Redirect URLs. Altrimenti il link di conferma dell'email apre il sito principale del progetto: l'account viene confermato lo stesso.
 
