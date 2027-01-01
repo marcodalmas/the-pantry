@@ -82,7 +82,7 @@ const views = {
   lista(items) {
     const todo = items.filter((i) => i.state === 'need'), cart = items.filter((i) => i.state === 'cart').sort((a, b) => b.at - a.at);
     const soon = items.map((i) => ({ i, f: forecast(i) })).filter((x) => x.f && x.f.due).sort((a, b) => b.f.since / b.f.every - a.f.since / a.f.every).slice(0, 6);
-    $('#title').textContent = todo.length ? plural(todo.length, 'cosa da prendere', 'cose da prendere') : cart.length ? 'Preso tutto' : 'La Spesa';
+    $('#title').textContent = todo.length ? plural(todo.length, 'cosa da prendere', 'cose da prendere') : cart.length ? 'Preso tutto' : 'The Pantry';
     if (!items.length) return `<div class="empty"><h2>${sync.active ? 'La lista è vuota' : 'La tua lista ti aspetta'}</h2><p>${sync.active ? 'Scrivi qui sopra la prima cosa da comprare.' : 'Accedi e trovi i tuoi prodotti già divisi per reparto.'}</p>
       <div class="acts">${sync.active ? '' : '<button class="btn" data-do="share">Accedi</button><button class="btn alt" data-do="invited">Ho un invito</button>'}</div><button class="link" data-do="import" style="margin-top:14px">Parti da una lista incollata</button></div>`;
     return `${groups(todo, 'lista')}
@@ -266,7 +266,7 @@ async function enter() {
   const n = sync.cfg.list.members.length;
   if (n > 1) { sheet.close(); toast('Sei nella lista condivisa'); } else inviteSheet();
 }
-function inviteText() { return `Ti invito nella nostra lista della spesa.\n\n1. Apri il link in Safari e aggiungi la pagina alla schermata Home.\n2. Apri «La Spesa» dalla Home, premi «Ho un invito» e incolla tutto questo messaggio.\n\n${makeInvite(sync.cfg, sync.cfg.list.code)}`; }
+function inviteText() { return `Ti invito nella nostra lista della spesa.\n\n1. Apri il link in Safari e aggiungi la pagina alla schermata Home.\n2. Apri «The Pantry» dalla Home, premi «Ho un invito» e incolla tutto questo messaggio.\n\n${makeInvite(sync.cfg, sync.cfg.list.code)}`; }
 function inviteSheet() {
   open('Invita', `<p>Manda questo messaggio. Chi ha il link può entrare nella lista, quindi mandalo solo a chi deve usarla. Serve anche per collegare un altro tuo dispositivo: lì accedi con il tuo account.</p>
     <textarea class="in" id="n-text" readonly aria-label="Messaggio di invito">${esc(inviteText())}</textarea><div class="acts">${navigator.share ? '<button class="btn" id="n-share">Invia</button>' : ''}<button class="btn ${navigator.share ? 'alt' : ''}" id="n-copy">Copia</button></div>`, () => {

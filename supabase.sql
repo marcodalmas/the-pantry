@@ -1,4 +1,4 @@
--- La Spesa — tabelle e funzioni su Supabase.
+-- The Pantry — tabelle e funzioni su Supabase.
 -- Da eseguire una volta nel progetto The Ledger: SQL Editor → New query → incolla tutto → Run.
 -- Non tocca le tabelle delle altre app: qui tutti i nomi iniziano con «spesa_». Si può rieseguire senza perdere dati.
 

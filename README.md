@@ -1,4 +1,4 @@
-# La Spesa
+# The Pantry
 
 Lista della spesa di casa, condivisa in famiglia, con lettura dei codici a barre. Pagina statica (GitHub Pages) più Supabase per la condivisione; senza account funziona comunque, sul singolo telefono.
 

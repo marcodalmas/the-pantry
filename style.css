@@ -1,4 +1,4 @@
-/* La Spesa — verde basilico di fondo, rosso pomodoro per scansionare, un colore per ogni reparto. Nessuna illustrazione. */
+/* The Pantry — verde basilico di fondo, rosso pomodoro per scansionare, un colore per ogni reparto. Nessuna illustrazione. */
 @font-face { font-family: Archivo; src: url(fonts/archivo.woff2) format('woff2'); font-weight: 100 900; font-stretch: 62% 125%; font-display: swap; }
 :root { color-scheme: light dark;
   --head: #1f7a3d; --head-ink: #fff; --field: #fff; --bg: #fff; --ink: #14271a; --mute: #55665a; --line: #dfe9d8; --soft: #eef6e3;

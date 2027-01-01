@@ -1,5 +1,5 @@
 {
-  "name": "La Spesa", "short_name": "La Spesa", "description": "Lista della spesa di casa, condivisa, con lettura dei codici a barre.",
+  "name": "The Pantry", "short_name": "The Pantry", "description": "Lista della spesa di casa, condivisa, con lettura dei codici a barre.",
   "lang": "it", "start_url": "./", "scope": "./", "display": "standalone", "background_color": "#1f7a3d", "theme_color": "#1f7a3d",
   "icons": [
     { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
