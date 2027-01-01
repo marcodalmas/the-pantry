@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>La Spesa</title>
+  <meta name="description" content="Lista della spesa di casa, condivisa, con lettura dei codici a barre.">
+  <meta name="theme-color" content="#ffd51f" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#2b2508" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="La Spesa">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <div class="bar"><h1 id="title">La Spesa</h1><button id="gear" class="ico" aria-label="Impostazioni"></button></div>
+      <form id="add" autocomplete="off">
+        <input id="q" type="text" enterkeyhint="done" autocapitalize="sentences" placeholder="Aggiungi o cerca" aria-label="Aggiungi o cerca un prodotto">
+        <button id="addb" aria-label="Aggiungi" class="ico"></button>
+      </form>
+      <p id="status" role="status"></p>
+    </div>
+  </header>
+  <div id="sugg" class="wrap" hidden></div>
+  <main id="view" class="wrap"></main>
+  <nav><div class="wrap">
+    <button data-tab="lista">Lista</button>
+    <button id="scan"><i></i>Scansiona</button>
+    <button data-tab="dispensa">Dispensa</button>
+  </div></nav>
+  <dialog id="sheet"></dialog>
+  <dialog id="cam"></dialog>
+  <div id="toast" role="status" hidden></div>
+  <noscript>Per usare l'app serve JavaScript.</noscript>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
