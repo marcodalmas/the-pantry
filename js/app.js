@@ -6,7 +6,7 @@ import { Sync, makeInvite, readInvite } from './sync.js';
 import { Scanner, lookup } from './scan.js';
 import { swipe } from './swipe.js';
 
-export const VERSION = '1.1.0';
+export const VERSION = '1.2.0';
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const I = {
@@ -32,7 +32,7 @@ const order = () => {
 const data = ({ id, ...d }) => d;
 const setItems = (list) => store.put(list.map((i) => ({ id: i.id, kind: 'item', data: data(i) })));
 const byName = (n) => { const k = norm(n); return store.items().find((i) => norm(i.name) === k); };
-const undoable = (msg, before) => toast(msg, 'Annulla', () => store.put(before));
+const undoable = (msg, before) => toast(msg, 'Annulla', () => glide(() => store.put(before)));
 // Ogni ingresso in lista conta uno per «I più acquistati».
 const withState = (i, state, extra) => ({ ...i, state, at: Date.now(), by: me(), ...(state !== 'ok' && (i.state || 'ok') === 'ok' ? { n: times(i) + 1 } : {}), ...extra });
 // Tolto senza comprarlo: quell'ingresso non conta.
@@ -66,7 +66,7 @@ function addText(raw) {
 const who = (i) => (shared() && i.by && i.by !== me() ? i.by : '');
 function row(i, mode, flat) {
   const on = i.state !== 'ok', shop = mode === 'lista', id = esc(i.id), has = !!(i.note || i.once);
-  const sub = shop ? [i.once, who(i)] : [on ? (i.state === 'cart' ? 'Nel carrello' : 'In lista') : '', flat && times(i) ? plural(times(i), 'volta', 'volte') : '', i.once];
+  const sub = shop ? [i.once, who(i)] : [on && (i.state === 'cart' || !flat) ? (i.state === 'cart' ? 'Nel carrello' : 'In lista') : '', flat && times(i) ? plural(times(i), 'volta', 'volte') : '', i.once];
   const label = shop ? (i.state === 'cart' ? 'Rimetti in lista' : 'Metti nel carrello') : on ? 'Togli dalla lista' : 'Metti in lista';
   return `<li class="${i.state === 'cart' && shop ? 'cart' : ''} ${on ? 'on' : ''} ${flat ? 'dept' : ''}" ${flat ? `style="${tint(i.dept)}"` : ''}><div class="front" data-row="${id}" data-mode="${mode}">
     <button class="go" data-${shop ? 'tick' : 'want'}="${id}" aria-label="${esc(i.name)}: ${label}">
@@ -89,7 +89,8 @@ function groups(items, mode) {
 // Scelta per schermata, ricordata su questo dispositivo.
 const sortOf = () => (localStorage.getItem('sp.sort.' + tab) === 'uso' ? 'uso' : 'reparti');
 const sorter = () => `<div class="seg" role="group" aria-label="Ordina per">${[['reparti', 'Per reparto'], ['uso', 'I più acquistati']].map(([k, n]) => `<button data-sort="${k}" aria-pressed="${sortOf() === k}">${n}</button>`).join('')}</div>`;
-const listing = (items, mode) => (sortOf() === 'uso' ? `<ul class="flat">${items.slice().sort(byUse).map((i) => row(i, mode, true)).join('')}</ul>` : groups(items, mode));
+const flatList = (items, mode) => `<ul class="flat">${items.map((i) => row(i, mode, true)).join('')}</ul>`;
+const listing = (items, mode) => (sortOf() === 'uso' ? flatList(items.slice().sort(byUse), mode) : groups(items, mode));
 const views = {
   lista(items) {
     const todo = items.filter((i) => i.state === 'need'), cart = items.filter((i) => i.state === 'cart').sort((a, b) => b.at - a.at);
@@ -105,9 +106,11 @@ const views = {
   dispensa(items) {
     $('#title').textContent = 'Dispensa';
     if (!items.length) return views.lista(items);
-    const used = order().filter((d) => items.some((i) => (DEPT_NAME[i.dept] ? i.dept : 'altro') === d));
-    if (sortOf() === 'uso') return sorter() + listing(items, 'dispensa');
-    return `${sorter()}<div class="jump" aria-label="Reparti">${used.map((d) => `<button data-jump="${d}" style="${tint(d)}">${DEPT_NAME[d]}</button>`).join('')}</div>${groups(items, 'dispensa')}`;
+    // Come nelle liste di Note: quello che è da prendere sta in cima, l'ultimo scelto per primo.
+    const on = items.filter((i) => i.state !== 'ok').sort((a, b) => b.at - a.at || byUse(a, b)), off = items.filter((i) => i.state === 'ok'), uso = sortOf() === 'uso';
+    const used = order().filter((d) => off.some((i) => (DEPT_NAME[i.dept] ? i.dept : 'altro') === d));
+    return `${sorter()}${uso ? '' : `<div class="jump" aria-label="Reparti">${used.map((d) => `<button data-jump="${d}" style="${tint(d)}">${DEPT_NAME[d]}</button>`).join('')}</div>`}
+      ${on.length ? `<h2>In lista <small>${on.length}</small></h2>${flatList(on, 'dispensa')}` : ''}${uso && on.length && off.length ? '<h2>In dispensa</h2>' : ''}${listing(off, 'dispensa')}`;
   },
 };
 let waiting = false, rows = null;
@@ -120,6 +123,25 @@ function render() {
   if ($('.jump')) $('.jump').scrollLeft = left;
   document.querySelectorAll('nav [data-tab]').forEach((b) => (b.dataset.tab === tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));
   renderStatus(); renderSugg();
+}
+// Esegue una modifica facendo scivolare le righe al nuovo posto. La riga «anchor» resta ferma sotto il dito.
+function glide(change, id) {
+  const all = () => new Map([...document.querySelectorAll('#view .front')].map((f) => [f.dataset.row, f.parentNode]));
+  if ($('#view').hidden) return change();
+  const was = new Map([...all()].map(([k, li]) => [k, li.getBoundingClientRect().top])), ids = [...was.keys()], n = ids.indexOf(id), y = scrollY;
+  const out = change(), now = all();
+  const anchor = n >= 0 && y > 0 && ids.slice(n + 1).find((k) => now.has(k));
+  if (anchor) scrollTo(0, scrollY + now.get(anchor).getBoundingClientRect().top - was.get(anchor));
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return out;
+  const H = innerHeight;
+  for (const [k, li] of now) {
+    const to = li.getBoundingClientRect().top, from = was.get(k);
+    if (from === undefined || Math.abs(from - to) < 1 || (Math.max(from, to) < -80) || Math.min(from, to) > H) continue;
+    const me = k === id; if (me) li.classList.add('fly');
+    const an = li.animate([{ transform: `translateY(${from - to}px)` }, { transform: 'none' }], { duration: me ? 380 : 260, easing: 'cubic-bezier(.3,.7,.2,1)' });
+    if (me) an.onfinish = an.oncancel = () => li.classList.remove('fly');
+  }
+  return out;
 }
 function renderStatus() {
   const el = $('#status'), d = store.dirty().length;
@@ -410,8 +432,8 @@ document.addEventListener('click', (e) => {
   if (e.target.closest('dialog')) return;
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
   if (d.tab) { tab = d.tab; $('#q').value = ''; render(); scrollTo(0, 0); }
-  if (d.tick) toggleCart(store.get(d.tick));
-  if (d.want) { const i = store.get(d.want); if (i.state === 'ok') { const { qty } = parseEntry($('#q').value, (n) => !!byName(n)); const before = need(i, qty); if ($('#q').value) { $('#q').value = ''; render(); } undoable(`${i.name}: in lista`, before); } else takeOff(i); }
+  if (d.tick) glide(() => toggleCart(store.get(d.tick)), d.tick);
+  if (d.want) { const i = store.get(d.want); if (i.state === 'ok') { const { qty } = parseEntry($('#q').value, (n) => !!byName(n)); const before = glide(() => need(i, qty), d.want); if ($('#q').value) { $('#q').value = ''; render(); } undoable(`${i.name}: in lista`, before); } else glide(() => takeOff(i), d.want); }
   if (d.qty) { qtyOpen = qtyOpen === d.qty ? '' : d.qty; render(); } else if (d.tick || d.tab || d.edit) { if (qtyOpen) { qtyOpen = ''; render(); } }
   if (d.id) { const q = store.get(d.id).qty; setQty(d.id, d.step ? stepQty(q, +d.step) : d.set ? d.set : unitQty(q, d.unit)); }
   if (d.sort) { localStorage.setItem('sp.sort.' + tab, d.sort); render(); scrollTo(0, 0); }
