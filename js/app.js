@@ -6,7 +6,7 @@ import { Sync, makeInvite, readInvite } from './sync.js';
 import { Scanner, lookup } from './scan.js';
 import { swipe } from './swipe.js';
 
-export const VERSION = '1.2.0';
+export const VERSION = '1.2.1';
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const I = {
@@ -88,7 +88,7 @@ function groups(items, mode) {
 }
 // Scelta per schermata, ricordata su questo dispositivo.
 const sortOf = () => (localStorage.getItem('sp.sort.' + tab) === 'uso' ? 'uso' : 'reparti');
-const sorter = () => `<div class="seg" role="group" aria-label="Ordina per">${[['reparti', 'Per reparto'], ['uso', 'I più acquistati']].map(([k, n]) => `<button data-sort="${k}" aria-pressed="${sortOf() === k}">${n}</button>`).join('')}</div>`;
+const sorter = () => `<div class="seg" role="group" aria-label="Ordina per">${[['uso', 'I più acquistati'], ['reparti', 'Per reparto']].map(([k, n]) => `<button data-sort="${k}" aria-pressed="${sortOf() === k}">${n}</button>`).join('')}</div>`;
 const flatList = (items, mode) => `<ul class="flat">${items.map((i) => row(i, mode, true)).join('')}</ul>`;
 const listing = (items, mode) => (sortOf() === 'uso' ? flatList(items.slice().sort(byUse), mode) : groups(items, mode));
 const views = {
